@@ -1,0 +1,83 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { overallPercent, percent, rowsFor } from "../src/lib/analysis";
+import { applyChanges, EditError, progressSchema, type Progress } from "../src/lib/progress";
+
+const small: Progress = {
+  students: ["A", "B", "C"],
+  sooktas: [
+    { name: "One", done: [1, 1, 1] },
+    { name: "Two", done: [1, 0, 0] },
+    { name: "Three", done: [0, 0, 0] },
+  ],
+};
+
+describe("rowsFor", () => {
+  it("lists only the missing students, for everyone when nobody is picked", () => {
+    const { rows, groupSize } = rowsFor(small, []);
+    expect(groupSize).toBe(3);
+    expect(rows.map((r) => r.missing)).toEqual([[], [1, 2], [0, 1, 2]]);
+  });
+  it("narrows to the picked group", () => {
+    const { rows, groupSize } = rowsFor(small, [1, 2]);
+    expect(groupSize).toBe(2);
+    expect(rows.map((r) => r.missing)).toEqual([[], [1, 2], [1, 2]]);
+  });
+  it("keeps only Sooktas that nobody in the group has done", () => {
+    const { rows } = rowsFor(small, [1, 2], { onlyCommon: true });
+    expect(rows.map((r) => r.name)).toEqual(["Two", "Three"]);
+    const b = rowsFor(small, [0, 1], { onlyCommon: true });
+    expect(b.rows.map((r) => r.name)).toEqual(["Three"]);
+  });
+  it("sorts most needed first and breaks ties by sheet order", () => {
+    expect(rowsFor(small, [], { sort: "need" }).rows.map((r) => r.name)).toEqual(["Three", "Two", "One"]);
+    expect(rowsFor(small, [], { sort: "least" }).rows.map((r) => r.name)).toEqual(["One", "Two", "Three"]);
+  });
+  it("finds Sooktas by name, ignoring case", () => {
+    expect(rowsFor(small, [], { query: "TWO" }).rows.map((r) => r.name)).toEqual(["Two"]);
+  });
+});
+
+describe("percentages", () => {
+  it("counts a student's done Sooktas", () => {
+    expect(percent(small, 0)).toBe(67);
+    expect(percent(small, 2)).toBe(33);
+  });
+  it("gives the overall share", () => {
+    expect(overallPercent(small)).toBe(44);
+  });
+});
+
+describe("applyChanges", () => {
+  it("ticks and unticks without touching the original", () => {
+    const next = applyChanges(small, [
+      { sookta: "Two", student: "B", done: true },
+      { sookta: "One", student: "C", done: false },
+    ]);
+    expect(next.sooktas[1].done).toEqual([1, 1, 0]);
+    expect(next.sooktas[0].done).toEqual([1, 1, 0]);
+    expect(small.sooktas[1].done).toEqual([1, 0, 0]);
+  });
+  it("refuses a Sookta or student that does not exist", () => {
+    expect(() => applyChanges(small, [{ sookta: "Nope", student: "A", done: true }])).toThrow(EditError);
+    expect(() => applyChanges(small, [{ sookta: "One", student: "Nobody", done: true }])).toThrow(EditError);
+  });
+});
+
+describe("the real data file", () => {
+  const data = progressSchema.parse(JSON.parse(readFileSync("data/progress.json", "utf8")));
+  it("has the 13 students and 29 Sooktas from the sheet", () => {
+    expect(data.students).toHaveLength(13);
+    expect(data.sooktas).toHaveLength(29);
+  });
+  it("matches the sheet for a few known rows", () => {
+    const row = (name: string) => data.sooktas.find((s) => s.name === name)?.done.join("");
+    expect(row("Purusha Suktam")).toBe("1111111111100");
+    expect(row("Durga Suktam")).toBe("1111110000111");
+    expect(row("Narayana Suktam")).toBe("1100111010000");
+    expect(row("Bhu Sukta")).toBe("1011100000000");
+  });
+  it("has no duplicate Sookta names", () => {
+    expect(new Set(data.sooktas.map((s) => s.name)).size).toBe(data.sooktas.length);
+  });
+});
