@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { overallPercent, percent, rowsFor } from "../src/lib/analysis";
-import { applyChanges, EditError, progressSchema, type Progress } from "../src/lib/progress";
+import { addSooktas, applyChanges, EditError, progressSchema, type Progress } from "../src/lib/progress";
 
 const small: Progress = {
   students: ["A", "B", "C"],
@@ -61,6 +61,28 @@ describe("applyChanges", () => {
   it("refuses a Sookta or student that does not exist", () => {
     expect(() => applyChanges(small, [{ sookta: "Nope", student: "A", done: true }])).toThrow(EditError);
     expect(() => applyChanges(small, [{ sookta: "One", student: "Nobody", done: true }])).toThrow(EditError);
+  });
+});
+
+describe("addSooktas", () => {
+  it("adds a Sookta at the end, ticked for nobody", () => {
+    const next = addSooktas(small, ["Rudram"]);
+    expect(next.sooktas.at(-1)).toEqual({ name: "Rudram", done: [0, 0, 0] });
+    expect(next.sooktas).toHaveLength(4);
+    expect(small.sooktas).toHaveLength(3);
+  });
+  it("trims and collapses spaces in the name", () => {
+    expect(addSooktas(small, ["  Pavamana   Suktam "]).sooktas.at(-1)?.name).toBe("Pavamana Suktam");
+  });
+  it("refuses an empty name, a repeat in any letter case, and a very long name", () => {
+    expect(() => addSooktas(small, ["   "])).toThrow(EditError);
+    expect(() => addSooktas(small, ["two"])).toThrow(/already in the list/);
+    expect(() => addSooktas(small, ["a", "A"])).toThrow(/already in the list/);
+    expect(() => addSooktas(small, ["x".repeat(81)])).toThrow(/at most 80/);
+  });
+  it("lets a tick be applied to a Sookta added in the same save", () => {
+    const next = applyChanges(addSooktas(small, ["Rudram"]), [{ sookta: "Rudram", student: "B", done: true }]);
+    expect(next.sooktas.at(-1)?.done).toEqual([0, 1, 0]);
   });
 });
 

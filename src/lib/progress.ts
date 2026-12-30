@@ -19,6 +19,26 @@ export type Change = z.infer<typeof changeSchema>;
 
 export class EditError extends Error {}
 
+export const MAX_SOOKTA_NAME = 80;
+export const MAX_SOOKTAS = 200;
+
+/** A new Sookta's name, trimmed, with inner runs of spaces collapsed to one. */
+export const cleanSooktaName = (name: string) => name.trim().replace(/\s+/g, " ");
+
+/** Returns a new Progress with new Sooktas added at the end, ticked for nobody. Bad or repeated names are refused. */
+export function addSooktas(progress: Progress, names: string[]): Progress {
+  const next: Progress = { students: [...progress.students], sooktas: progress.sooktas.map((s) => ({ ...s, done: [...s.done] })) };
+  for (const raw of names) {
+    const name = cleanSooktaName(raw);
+    if (name === "") throw new EditError("A Sookta needs a name.");
+    if (name.length > MAX_SOOKTA_NAME) throw new EditError(`A Sookta name can be at most ${MAX_SOOKTA_NAME} characters.`);
+    if (next.sooktas.some((s) => s.name.toLowerCase() === name.toLowerCase())) throw new EditError(`"${name}" is already in the list.`);
+    if (next.sooktas.length >= MAX_SOOKTAS) throw new EditError(`The list can hold at most ${MAX_SOOKTAS} Sooktas.`);
+    next.sooktas.push({ name, done: next.students.map(() => 0 as const) });
+  }
+  return next;
+}
+
 /** Returns a new Progress with the changes applied. Unknown names are refused, not ignored. */
 export function applyChanges(progress: Progress, changes: Change[]): Progress {
   const next: Progress = { students: [...progress.students], sooktas: progress.sooktas.map((s) => ({ ...s, done: [...s.done] })) };

@@ -2,13 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { firstName, overallPercent, percent, rowsFor, type SortMode } from "@/lib/analysis";
-import type { Change, Progress } from "@/lib/progress";
+import { cleanSooktaName, MAX_SOOKTA_NAME, type Change, type Progress } from "@/lib/progress";
 
 type View = "boxes" | "grid";
 const key = (row: number, col: number) => `${row}:${col}`;
 
 export function Tracker({ initial }: { initial: Progress }) {
   const [data, setData] = useState(initial);
+  /** Sooktas added in edit mode that are not saved yet. They sit after the saved ones, ticked for nobody. */
+  const [extra, setExtra] = useState<string[]>([]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [view, setView] = useState<View>("boxes");
   const [sort, setSort] = useState<SortMode>("need");
@@ -29,26 +31,32 @@ export function Tracker({ initial }: { initial: Progress }) {
     toastTimer.current = setTimeout(() => setToast(null), ms);
   };
 
-  // Warn before leaving the page with ticks that are not saved yet.
+  const shown: Progress = useMemo(
+    () => ({ students: data.students, sooktas: [...data.sooktas, ...extra.map((name) => ({ name, done: data.students.map(() => 0 as const) }))] }),
+    [data, extra],
+  );
+  const unsaved = pending.size + extra.length;
+
+  // Warn before leaving the page with changes that are not saved yet.
   useEffect(() => {
-    if (pending.size === 0) return;
+    if (unsaved === 0) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [pending.size]);
+  }, [unsaved]);
 
   const group = useMemo(() => [...selected].sort((a, b) => a - b), [selected]);
   const { rows, groupSize } = useMemo(
-    () => rowsFor(data, group, { query, sort, onlyCommon }),
-    [data, group, query, sort, onlyCommon],
+    () => rowsFor(shown, group, { query, sort, onlyCommon }),
+    [shown, group, query, sort, onlyCommon],
   );
 
-  const isDone = (row: number, col: number) => pending.get(key(row, col)) ?? data.sooktas[row].done[col] === 1;
+  const isDone = (row: number, col: number) => pending.get(key(row, col)) ?? shown.sooktas[row].done[col] === 1;
 
   function toggle(row: number, col: number) {
     if (!editing) return;
     const wanted = !isDone(row, col);
-    const saved = data.sooktas[row].done[col] === 1;
+    const saved = shown.sooktas[row].done[col] === 1;
     setPending((prev) => {
       const next = new Map(prev);
       if (wanted === saved) next.delete(key(row, col));
@@ -57,10 +65,33 @@ export function Tracker({ initial }: { initial: Progress }) {
     });
   }
 
+  function addSookta(raw: string): string | null {
+    const name = cleanSooktaName(raw);
+    if (name === "") return "Type the Sookta's name.";
+    if (name.length > MAX_SOOKTA_NAME) return `A name can be at most ${MAX_SOOKTA_NAME} characters.`;
+    if (shown.sooktas.some((s) => s.name.toLowerCase() === name.toLowerCase())) return `"${name}" is already in the list.`;
+    setExtra((prev) => [...prev, name]);
+    setQuery("");
+    setSort("need");
+    return null;
+  }
+
+  function removeExtra(row: number) {
+    const at = row - data.sooktas.length;
+    setExtra((prev) => prev.filter((_, i) => i !== at));
+    // Rows after the removed one move up by one, so ticks on added rows are cleared rather than guessed.
+    setPending((prev) => new Map([...prev].filter(([k]) => Number(k.split(":")[0]) < data.sooktas.length)));
+  }
+
+  function discard() {
+    setPending(new Map());
+    setExtra([]);
+  }
+
   function onEditButton() {
     if (editing) {
-      if (pending.size > 0 && !window.confirm("Leave edit mode and throw away the unsaved ticks?")) return;
-      setPending(new Map());
+      if (unsaved > 0 && !window.confirm("Leave edit mode and throw away the unsaved changes?")) return;
+      discard();
       setEditing(false);
     } else if (password) {
       setEditing(true);
@@ -70,22 +101,22 @@ export function Tracker({ initial }: { initial: Progress }) {
   }
 
   async function save() {
-    if (!password || pending.size === 0) return;
+    if (!password || unsaved === 0) return;
     setSaving(true);
     const changes: Change[] = [...pending].map(([k, done]) => {
       const [row, col] = k.split(":").map(Number);
-      return { sookta: data.sooktas[row].name, student: data.students[col], done };
+      return { sookta: shown.sooktas[row].name, student: shown.students[col], done };
     });
     try {
       const res = await fetch("/api/edit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password, changes }),
+        body: JSON.stringify({ password, addSooktas: extra, changes }),
       });
       const json = (await res.json().catch(() => null)) as { progress?: Progress; error?: string } | null;
       if (res.ok && json?.progress) {
         setData(json.progress);
-        setPending(new Map());
+        discard();
         say("Saved. Everyone sees the change in about a minute.");
       } else {
         if (res.status === 401) {
@@ -122,9 +153,9 @@ export function Tracker({ initial }: { initial: Progress }) {
           </button>
         </div>
         <div className="stats">
-          <div><b>{data.students.length}</b>students</div>
-          <div><b>{data.sooktas.length}</b>Sooktas</div>
-          <div><b>{overallPercent(data)}%</b>complete</div>
+          <div><b>{shown.students.length}</b>students</div>
+          <div><b>{shown.sooktas.length}</b>Sooktas</div>
+          <div><b>{overallPercent(shown)}%</b>complete</div>
         </div>
       </header>
 
@@ -133,16 +164,16 @@ export function Tracker({ initial }: { initial: Progress }) {
           Who is attending {selected.size > 0 && <em>{selected.size} selected</em>}
         </div>
         <div className="chips">
-          {data.students.map((s, i) => (
+          {shown.students.map((s, i) => (
             <button key={s} className={`chip ${selected.has(i) ? "sel" : ""}`} aria-pressed={selected.has(i)} onClick={() => pick(i)}>
               <span>{firstName(s)}</span>
-              <small>{percent(data, i)}%</small>
-              <i><u style={{ width: `${percent(data, i)}%` }} /></i>
+              <small>{percent(shown, i)}%</small>
+              <i><u style={{ width: `${percent(shown, i)}%` }} /></i>
             </button>
           ))}
         </div>
         <div className="tools">
-          <button className="link" onClick={() => setSelected(new Set(data.students.map((_, i) => i)))}>Select everyone</button>
+          <button className="link" onClick={() => setSelected(new Set(shown.students.map((_, i) => i)))}>Select everyone</button>
           <button className="link" onClick={() => setSelected(new Set())}>Clear</button>
           {selected.size > 0 && (
             <label className="switch">
@@ -154,6 +185,7 @@ export function Tracker({ initial }: { initial: Progress }) {
       </section>
 
       <section>
+        {editing && <AddSooktaForm onAdd={addSookta} />}
         <div className="bar">
           <div className="seg" role="tablist">
             <button className={view === "boxes" ? "on" : ""} onClick={() => setView("boxes")}>Boxes</button>
@@ -173,8 +205,9 @@ export function Tracker({ initial }: { initial: Progress }) {
           <div className={`boxes ${editing ? "editing" : ""}`}>
             {rows.map((r) => {
               const complete = r.missing.length === 0;
+              const isNew = r.index >= data.sooktas.length;
               return (
-                <div key={r.index} className={`box ${selected.size > 0 && r.missing.length === groupSize ? "all" : ""} ${complete ? "complete" : ""}`}>
+                <div key={r.index} className={`box ${selected.size > 0 && r.missing.length === groupSize ? "all" : ""} ${complete ? "complete" : ""} ${isNew ? "new" : ""}`}>
                   <h3 className="serif">{r.name}</h3>
                   <div className="count"><b>{r.missing.length}</b>of {groupSize} still need it</div>
                   {complete ? (
@@ -187,15 +220,18 @@ export function Tracker({ initial }: { initial: Progress }) {
                           <li key={i}>
                             {editing ? (
                               <button className={`pickname ${marked ? "marked" : ""}`} onClick={() => toggle(r.index, i)} aria-pressed={marked}>
-                                {marked && "✓ "}{data.students[i]}
+                                {marked && "✓ "}{shown.students[i]}
                               </button>
                             ) : (
-                              data.students[i]
+                              shown.students[i]
                             )}
                           </li>
                         );
                       })}
                     </ul>
+                  )}
+                  {editing && isNew && (
+                    <button className="link remove" onClick={() => removeExtra(r.index)}>Remove (not saved yet)</button>
                   )}
                 </div>
               );
@@ -208,10 +244,9 @@ export function Tracker({ initial }: { initial: Progress }) {
                 <tr>
                   <th className="name">Sookta</th>
                   <th className="need">Need</th>
-                  {data.students.map((s, i) => (
+                  {shown.students.map((s, i) => (
                     <th key={s} className={`cell ${selected.size ? (selected.has(i) ? "pick" : "dim") : ""}`} title={s}>
                       <span>{firstName(s)}</span>
-                      <small>{percent(data, i)}%</small>
                     </th>
                   ))}
                 </tr>
@@ -220,8 +255,8 @@ export function Tracker({ initial }: { initial: Progress }) {
                 {rows.map((r) => (
                   <tr key={r.index}>
                     <td className="name">{r.name}</td>
-                    <td className="need">{data.students.filter((_, i) => !isDone(r.index, i)).length}</td>
-                    {data.students.map((s, i) => {
+                    <td className="need">{shown.students.filter((_, i) => !isDone(r.index, i)).length}</td>
+                    {shown.students.map((s, i) => {
                       const done = isDone(r.index, i);
                       const changed = pending.has(key(r.index, i));
                       return (
@@ -249,9 +284,9 @@ export function Tracker({ initial }: { initial: Progress }) {
 
       {editing && (
         <div className="savebar" role="region" aria-label="Unsaved changes">
-          <span>{pending.size === 0 ? "No changes yet" : `${pending.size} unsaved ${pending.size === 1 ? "change" : "changes"}`}</span>
-          <button className="btn" disabled={pending.size === 0 || saving} onClick={() => setPending(new Map())}>Discard</button>
-          <button className="btn gold" disabled={pending.size === 0 || saving} onClick={save}>{saving ? "Saving..." : "Save changes"}</button>
+          <span>{unsaved === 0 ? "No changes yet" : `${unsaved} unsaved ${unsaved === 1 ? "change" : "changes"}`}</span>
+          <button className="btn" disabled={unsaved === 0 || saving} onClick={discard}>Discard</button>
+          <button className="btn gold" disabled={unsaved === 0 || saving} onClick={save}>{saving ? "Saving..." : "Save changes"}</button>
         </div>
       )}
 
@@ -268,6 +303,33 @@ export function Tracker({ initial }: { initial: Progress }) {
 
       <div className={`toast ${toast ? "show" : ""}`} role="status">{toast}</div>
     </div>
+  );
+}
+
+function AddSooktaForm({ onAdd }: { onAdd: (name: string) => string | null }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const problem = onAdd(value);
+    setError(problem);
+    if (!problem) setValue("");
+  }
+
+  return (
+    <form className="addform" onSubmit={submit}>
+      <input
+        type="text"
+        value={value}
+        maxLength={MAX_SOOKTA_NAME + 20}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder="Add a new Sookta"
+        aria-label="New Sookta name"
+      />
+      <button type="submit" className="btn gold">Add Sookta</button>
+      {error && <p role="alert" className="err">{error}</p>}
+    </form>
   );
 }
 

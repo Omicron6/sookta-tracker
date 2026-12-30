@@ -2,14 +2,18 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { editingConfigured, passwordMatches, wrongPasswordDelay } from "@/lib/auth";
 import { readProgress, SaveError, writeProgress } from "@/lib/github";
-import { applyChanges, changeSchema, EditError } from "@/lib/progress";
+import { addSooktas, applyChanges, changeSchema, cleanSooktaName, EditError } from "@/lib/progress";
 
-const body = z.object({
-  password: z.string().max(200),
-  changes: z.array(changeSchema).min(1).max(1000),
-});
+const body = z
+  .object({
+    password: z.string().max(200),
+    /** New Sooktas to add (ticked for nobody) before the ticks below are applied. */
+    addSooktas: z.array(z.string().max(300)).max(50).default([]),
+    changes: z.array(changeSchema).max(1000).default([]),
+  })
+  .refine((b) => b.addSooktas.length + b.changes.length > 0, "Nothing to save.");
 
-/** Saves a batch of ticks as one commit. The password is checked on every request. */
+/** Saves a batch of new Sooktas and ticks as one commit. The password is checked on every request. */
 export async function POST(request: Request) {
   const parsed = body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "That request was not understood." }, { status: 400 });
@@ -22,9 +26,13 @@ export async function POST(request: Request) {
   }
   try {
     const { progress, sha } = await readProgress();
-    const next = applyChanges(progress, parsed.data.changes);
-    const n = parsed.data.changes.length;
-    await writeProgress(next, sha, `Update ticks (${n} ${n === 1 ? "change" : "changes"})`);
+    const { addSooktas: added, changes } = parsed.data;
+    const next = applyChanges(addSooktas(progress, added), changes);
+    const parts = [
+      added.length ? `add ${added.map(cleanSooktaName).join(", ")}` : "",
+      changes.length ? `${changes.length} ${changes.length === 1 ? "tick" : "ticks"}` : "",
+    ].filter(Boolean);
+    await writeProgress(next, sha, `Update tracker: ${parts.join(", ")}`.slice(0, 200));
     return NextResponse.json({ progress: next });
   } catch (e) {
     if (e instanceof EditError) return NextResponse.json({ error: e.message }, { status: 400 });
