@@ -2,30 +2,32 @@
 
 A public page that shows which Sooktas each student has learned and which are still to learn. It opens straight to the tracker. Only the teacher can edit.
 
+Live at https://omicron6.github.io/sookta-tracker/
+
 ## How it works
 
-- The ticks live in `data/progress.json` in this repository. There is no database.
-- The page is built from that file. Everyone sees the same data.
-- The teacher taps **Edit**, enters the password, ticks any number of cells, and presses **Save changes**. The server checks the password and saves all the ticks as **one commit** to `data/progress.json` through the GitHub API. Vercel then rebuilds the site, so everyone sees the change in about a minute.
+- The ticks live in `data/progress.json` in this repository. There is no database and no server.
+- The site is plain files, built by GitHub Actions and served by GitHub Pages.
+- The teacher taps **Edit** and pastes an **editing key** (a GitHub token, see below). Ticks and new Sooktas are collected on the page, then **Save changes** commits them to `data/progress.json` in one commit, straight from the browser. The workflow then rebuilds the site, so everyone sees the change in a minute or two.
 - Every save is a normal git commit, so a mistake can be undone by reverting that commit.
+- Only someone holding the key can save. Everyone else can only look.
 
-## Settings (Vercel, Project Settings, Environment Variables)
+## The editing key
 
-| Name | What it is |
-| --- | --- |
-| `EDIT_PASSWORD` | The password the teacher types to unlock editing. Use a long one. |
-| `GITHUB_TOKEN` | A fine-grained personal access token for this repository only, with **Contents: Read and write**. |
-| `GITHUB_REPO` | `Omicron6/sookta-tracker` |
-| `GITHUB_BRANCH` | `main` (optional, this is the default) |
+Make one at https://github.com/settings/personal-access-tokens/new
 
-Without these three the page still shows the data. Editing then says it is not set up.
+- Repository access: **Only select repositories**, then `sookta-tracker`.
+- Repository permissions: **Contents: Read and write**.
+- Expiry: GitHub allows at most one year. When it expires, make a new one and paste it in.
 
-## Adding a student or a Sookta
+The page can remember the key on that device (browser storage). Use **Forget the editing key on this device** at the bottom in edit mode to remove it. Do not share the key. If it leaks, delete it in GitHub settings and make a new one.
 
-Edit `data/progress.json`: add the name to `students` and a `0` to the end of every Sookta's `done` list, or add a new object to `sooktas` with one `0` or `1` per student.
+## Adding a student
+
+Edit `data/progress.json`: add the name to `students` and a `0` to the end of every Sookta's `done` list. New Sooktas are added from the page in edit mode.
 
 ## Commands
 
-- `npm run dev` runs the site locally.
+- `npm run dev` runs the site locally at http://localhost:3000/sookta-tracker
 - `npm test` runs the unit tests.
-- `npm run build` makes the production build.
+- `npm run build` makes the static site in `out/`.

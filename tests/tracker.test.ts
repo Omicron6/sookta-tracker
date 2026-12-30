@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { overallPercent, percent, rowsFor } from "../src/lib/analysis";
+import { decodeBase64, encodeBase64 } from "../src/lib/github-client";
 import { addSooktas, applyChanges, EditError, progressSchema, type Progress } from "../src/lib/progress";
 
 const small: Progress = {
@@ -83,6 +84,17 @@ describe("addSooktas", () => {
   it("lets a tick be applied to a Sookta added in the same save", () => {
     const next = applyChanges(addSooktas(small, ["Rudram"]), [{ sookta: "Rudram", student: "B", done: true }]);
     expect(next.sooktas.at(-1)?.done).toEqual([0, 1, 0]);
+  });
+});
+
+describe("saving text to GitHub", () => {
+  it("round-trips text with non-English letters and check marks", () => {
+    const text = "ವೇದ ಪಾಠ \u2713 Rudram Prashna\n";
+    expect(decodeBase64(encodeBase64(text))).toBe(text);
+  });
+  it("matches the standard base64 of the same text and ignores line breaks GitHub adds", () => {
+    expect(encodeBase64("hello")).toBe(Buffer.from("hello").toString("base64"));
+    expect(decodeBase64("aGVs\nbG8=")).toBe("hello");
   });
 });
 

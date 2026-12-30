@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { firstName, overallPercent, percent, rowsFor, type SortMode } from "@/lib/analysis";
+import { checkKey, SaveError, saveProgress } from "@/lib/github-client";
 import { cleanSooktaName, MAX_SOOKTA_NAME, type Change, type Progress } from "@/lib/progress";
 
 type View = "boxes" | "grid";
 const key = (row: number, col: number) => `${row}:${col}`;
+const STORED_KEY = "sookta-tracker-editing-key";
 
 export function Tracker({ initial }: { initial: Progress }) {
   const [data, setData] = useState(initial);
@@ -18,8 +20,9 @@ export function Tracker({ initial }: { initial: Progress }) {
   const [onlyCommon, setOnlyCommon] = useState(false);
 
   const [editing, setEditing] = useState(false);
-  const [password, setPassword] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [pending, setPending] = useState<Map<string, boolean>>(new Map());
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -31,9 +34,21 @@ export function Tracker({ initial }: { initial: Progress }) {
     toastTimer.current = setTimeout(() => setToast(null), ms);
   };
 
+  /** Saved data plus Sooktas added in this edit. Decides which boxes exist and in what order, so they do not jump while you tick. */
   const shown: Progress = useMemo(
     () => ({ students: data.students, sooktas: [...data.sooktas, ...extra.map((name) => ({ name, done: data.students.map(() => 0 as const) }))] }),
     [data, extra],
+  );
+  /** Shown data with the unsaved ticks applied. Every count, percentage and name list reads from this, in both views. */
+  const live: Progress = useMemo(
+    () => ({
+      students: shown.students,
+      sooktas: shown.sooktas.map((s, r) => ({
+        name: s.name,
+        done: s.done.map((d, c) => ((pending.get(key(r, c)) ?? d === 1) ? 1 : 0) as 0 | 1),
+      })),
+    }),
+    [shown, pending],
   );
   const unsaved = pending.size + extra.length;
 
@@ -50,8 +65,9 @@ export function Tracker({ initial }: { initial: Progress }) {
     () => rowsFor(shown, group, { query, sort, onlyCommon }),
     [shown, group, query, sort, onlyCommon],
   );
+  const members = group.length ? group : shown.students.map((_, i) => i);
 
-  const isDone = (row: number, col: number) => pending.get(key(row, col)) ?? shown.sooktas[row].done[col] === 1;
+  const isDone = (row: number, col: number) => live.sooktas[row].done[col] === 1;
 
   function toggle(row: number, col: number) {
     if (!editing) return;
@@ -88,45 +104,57 @@ export function Tracker({ initial }: { initial: Progress }) {
     setExtra([]);
   }
 
-  function onEditButton() {
+  function forgetKey() {
+    window.localStorage.removeItem(STORED_KEY);
+    setToken(null);
+  }
+
+  async function onEditButton() {
     if (editing) {
       if (unsaved > 0 && !window.confirm("Leave edit mode and throw away the unsaved changes?")) return;
       discard();
       setEditing(false);
-    } else if (password) {
+      return;
+    }
+    // The remembered key is read here, on click, so the first paint matches the built page.
+    const remembered = token ?? window.localStorage.getItem(STORED_KEY);
+    if (!remembered) return setAsking(true);
+    setChecking(true);
+    try {
+      await checkKey(remembered);
+      setToken(remembered);
       setEditing(true);
-    } else {
-      setAsking(true);
+    } catch (e) {
+      if (e instanceof SaveError && e.kind === "key") {
+        forgetKey();
+        say(e.message, 6000);
+        setAsking(true);
+      } else {
+        say(e instanceof Error ? e.message : "Could not check the key.", 6000);
+      }
+    } finally {
+      setChecking(false);
     }
   }
 
   async function save() {
-    if (!password || unsaved === 0) return;
+    if (!token || unsaved === 0) return;
     setSaving(true);
     const changes: Change[] = [...pending].map(([k, done]) => {
       const [row, col] = k.split(":").map(Number);
       return { sookta: shown.sooktas[row].name, student: shown.students[col], done };
     });
     try {
-      const res = await fetch("/api/edit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password, addSooktas: extra, changes }),
-      });
-      const json = (await res.json().catch(() => null)) as { progress?: Progress; error?: string } | null;
-      if (res.ok && json?.progress) {
-        setData(json.progress);
-        discard();
-        say("Saved. Everyone sees the change in about a minute.");
-      } else {
-        if (res.status === 401) {
-          setPassword(null);
-          setEditing(false);
-        }
-        say(json?.error ?? "Could not save. Please try again.", 6000);
+      const saved = await saveProgress(token, extra, changes);
+      setData(saved);
+      discard();
+      say("Saved. Everyone sees the change in a minute or two.");
+    } catch (e) {
+      if (e instanceof SaveError && e.kind === "key") {
+        forgetKey();
+        setEditing(false);
       }
-    } catch {
-      say("Could not reach the server. Check your connection and try again.", 6000);
+      say(e instanceof Error ? e.message : "Could not save. Please try again.", 7000);
     } finally {
       setSaving(false);
     }
@@ -148,14 +176,14 @@ export function Tracker({ initial }: { initial: Progress }) {
             <div className="eyebrow">ವೇದ ಪಾಠ</div>
             <h1 className="serif">Sookta Tracker</h1>
           </div>
-          <button className={`edit ${editing ? "on" : ""}`} onClick={onEditButton}>
-            {editing ? "Done" : "Edit"}
+          <button className={`edit ${editing ? "on" : ""}`} onClick={onEditButton} disabled={checking}>
+            {editing ? "Done" : checking ? "Checking..." : "Edit"}
           </button>
         </div>
         <div className="stats">
-          <div><b>{shown.students.length}</b>students</div>
-          <div><b>{shown.sooktas.length}</b>Sooktas</div>
-          <div><b>{overallPercent(shown)}%</b>complete</div>
+          <div><b>{live.students.length}</b>students</div>
+          <div><b>{live.sooktas.length}</b>Sooktas</div>
+          <div><b>{overallPercent(live)}%</b>complete</div>
         </div>
       </header>
 
@@ -164,16 +192,16 @@ export function Tracker({ initial }: { initial: Progress }) {
           Who is attending {selected.size > 0 && <em>{selected.size} selected</em>}
         </div>
         <div className="chips">
-          {shown.students.map((s, i) => (
+          {live.students.map((s, i) => (
             <button key={s} className={`chip ${selected.has(i) ? "sel" : ""}`} aria-pressed={selected.has(i)} onClick={() => pick(i)}>
               <span>{firstName(s)}</span>
-              <small>{percent(shown, i)}%</small>
-              <i><u style={{ width: `${percent(shown, i)}%` }} /></i>
+              <small>{percent(live, i)}%</small>
+              <i><u style={{ width: `${percent(live, i)}%` }} /></i>
             </button>
           ))}
         </div>
         <div className="tools">
-          <button className="link" onClick={() => setSelected(new Set(shown.students.map((_, i) => i)))}>Select everyone</button>
+          <button className="link" onClick={() => setSelected(new Set(live.students.map((_, i) => i)))}>Select everyone</button>
           <button className="link" onClick={() => setSelected(new Set())}>Clear</button>
           {selected.size > 0 && (
             <label className="switch">
@@ -204,18 +232,20 @@ export function Tracker({ initial }: { initial: Progress }) {
         ) : view === "boxes" ? (
           <div className={`boxes ${editing ? "editing" : ""}`}>
             {rows.map((r) => {
-              const complete = r.missing.length === 0;
               const isNew = r.index >= data.sooktas.length;
+              // Names still to learn, plus any ticked in this edit so a tap can be taken back.
+              const names = members.filter((i) => shown.sooktas[r.index].done[i] === 0 || pending.get(key(r.index, i)) === false);
+              const needNow = members.filter((i) => !isDone(r.index, i)).length;
               return (
-                <div key={r.index} className={`box ${selected.size > 0 && r.missing.length === groupSize ? "all" : ""} ${complete ? "complete" : ""} ${isNew ? "new" : ""}`}>
+                <div key={r.index} className={`box ${selected.size > 0 && needNow === groupSize ? "all" : ""} ${needNow === 0 ? "complete" : ""} ${isNew ? "new" : ""}`}>
                   <h3 className="serif">{r.name}</h3>
-                  <div className="count"><b>{r.missing.length}</b>of {groupSize} still need it</div>
-                  {complete ? (
+                  <div className="count"><b>{needNow}</b>of {groupSize} still need it</div>
+                  {names.length === 0 ? (
                     <div className="done">Everyone has done this</div>
                   ) : (
                     <ul>
-                      {r.missing.map((i) => {
-                        const marked = pending.get(key(r.index, i)) === true;
+                      {names.map((i) => {
+                        const marked = isDone(r.index, i);
                         return (
                           <li key={i}>
                             {editing ? (
@@ -255,7 +285,7 @@ export function Tracker({ initial }: { initial: Progress }) {
                 {rows.map((r) => (
                   <tr key={r.index}>
                     <td className="name">{r.name}</td>
-                    <td className="need">{shown.students.filter((_, i) => !isDone(r.index, i)).length}</td>
+                    <td className="need">{members.filter((i) => !isDone(r.index, i)).length}</td>
                     {shown.students.map((s, i) => {
                       const done = isDone(r.index, i);
                       const changed = pending.has(key(r.index, i));
@@ -279,7 +309,14 @@ export function Tracker({ initial }: { initial: Progress }) {
       </section>
 
       <footer>
-        {editing ? "Edit mode. Tap a name in a box to mark it done, or use the Grid to change any tick." : "Updated whenever the teacher saves changes."}
+        {editing ? (
+          <>
+            Edit mode. Tap a name in a box to mark it done, or use the Grid to change any tick.{" "}
+            <button className="link" onClick={() => { forgetKey(); discard(); setEditing(false); }}>Forget the editing key on this device</button>
+          </>
+        ) : (
+          "Updated whenever the teacher saves changes."
+        )}
       </footer>
 
       {editing && (
@@ -291,10 +328,11 @@ export function Tracker({ initial }: { initial: Progress }) {
       )}
 
       {asking && (
-        <PasswordDialog
+        <KeyDialog
           onCancel={() => setAsking(false)}
-          onUnlocked={(pw) => {
-            setPassword(pw);
+          onUnlocked={(value, remember) => {
+            if (remember) window.localStorage.setItem(STORED_KEY, value);
+            setToken(value);
             setAsking(false);
             setEditing(true);
           }}
@@ -333,26 +371,22 @@ function AddSooktaForm({ onAdd }: { onAdd: (name: string) => string | null }) {
   );
 }
 
-function PasswordDialog({ onCancel, onUnlocked }: { onCancel: () => void; onUnlocked: (password: string) => void }) {
+function KeyDialog({ onCancel, onUnlocked }: { onCancel: () => void; onUnlocked: (key: string, remember: boolean) => void }) {
   const [value, setValue] = useState("");
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const trimmed = value.trim();
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: value }),
-      });
-      if (res.ok) return onUnlocked(value);
-      const json = (await res.json().catch(() => null)) as { error?: string } | null;
-      setError(json?.error ?? "Could not check the password.");
-    } catch {
-      setError("Could not reach the server. Check your connection.");
+      await checkKey(trimmed);
+      onUnlocked(trimmed, remember);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not check the key.");
     } finally {
       setBusy(false);
     }
@@ -362,11 +396,15 @@ function PasswordDialog({ onCancel, onUnlocked }: { onCancel: () => void; onUnlo
     <div className="modal" role="dialog" aria-modal="true" aria-label="Unlock editing" onClick={onCancel}>
       <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
         <h2 className="serif">Unlock editing</h2>
-        <input type="password" autoFocus autoComplete="current-password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Password" aria-label="Password" />
+        <input type="password" autoFocus autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Editing key" aria-label="Editing key" />
+        <label className="remember">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          Remember it on this device
+        </label>
         {error && <p role="alert" className="err">{error}</p>}
         <div className="actions">
           <button type="button" className="btn" onClick={onCancel}>Cancel</button>
-          <button type="submit" className="btn gold" disabled={busy || value === ""}>{busy ? "Checking..." : "Unlock"}</button>
+          <button type="submit" className="btn gold" disabled={busy || value.trim() === ""}>{busy ? "Checking..." : "Unlock"}</button>
         </div>
       </form>
     </div>
