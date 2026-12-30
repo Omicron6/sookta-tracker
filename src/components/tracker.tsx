@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { firstName, overallPercent, percent, rowsFor, type SortMode } from "@/lib/analysis";
+import unlockFile from "../../data/unlock.json";
 import { checkKey, SaveError, saveProgress } from "@/lib/github-client";
 import { cleanSooktaName, MAX_SOOKTA_NAME, type Change, type Progress } from "@/lib/progress";
+import { unlockKey, type UnlockData } from "@/lib/unlock";
 
 type View = "boxes" | "grid";
 const key = (row: number, col: number) => `${row}:${col}`;
@@ -312,7 +314,7 @@ export function Tracker({ initial }: { initial: Progress }) {
         {editing ? (
           <>
             Edit mode. Tap a name in a box to mark it done, or use the Grid to change any tick.{" "}
-            <button className="link" onClick={() => { forgetKey(); discard(); setEditing(false); }}>Forget the editing key on this device</button>
+            <button className="link" onClick={() => { forgetKey(); discard(); setEditing(false); }}>Lock editing on this device</button>
           </>
         ) : (
           "Updated whenever the teacher saves changes."
@@ -328,7 +330,7 @@ export function Tracker({ initial }: { initial: Progress }) {
       )}
 
       {asking && (
-        <KeyDialog
+        <PasswordDialog
           onCancel={() => setAsking(false)}
           onUnlocked={(value, remember) => {
             if (remember) window.localStorage.setItem(STORED_KEY, value);
@@ -371,7 +373,7 @@ function AddSooktaForm({ onAdd }: { onAdd: (name: string) => string | null }) {
   );
 }
 
-function KeyDialog({ onCancel, onUnlocked }: { onCancel: () => void; onUnlocked: (key: string, remember: boolean) => void }) {
+function PasswordDialog({ onCancel, onUnlocked }: { onCancel: () => void; onUnlocked: (key: string, remember: boolean) => void }) {
   const [value, setValue] = useState("");
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -379,14 +381,15 @@ function KeyDialog({ onCancel, onUnlocked }: { onCancel: () => void; onUnlocked:
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const trimmed = value.trim();
     setBusy(true);
     setError(null);
     try {
-      await checkKey(trimmed);
-      onUnlocked(trimmed, remember);
+      // The password unlocks the saved editing key here in the browser. Nothing is sent anywhere until the key is used to save.
+      const token = await unlockKey(unlockFile as unknown as UnlockData, value);
+      await checkKey(token);
+      onUnlocked(token, remember);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not check the key.");
+      setError(err instanceof Error ? err.message : "Could not unlock editing.");
     } finally {
       setBusy(false);
     }
@@ -396,15 +399,15 @@ function KeyDialog({ onCancel, onUnlocked }: { onCancel: () => void; onUnlocked:
     <div className="modal" role="dialog" aria-modal="true" aria-label="Unlock editing" onClick={onCancel}>
       <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
         <h2 className="serif">Unlock editing</h2>
-        <input type="password" autoFocus autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Editing key" aria-label="Editing key" />
+        <input type="password" autoFocus autoComplete="current-password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Password" aria-label="Password" />
         <label className="remember">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-          Remember it on this device
+          Stay unlocked on this device
         </label>
         {error && <p role="alert" className="err">{error}</p>}
         <div className="actions">
           <button type="button" className="btn" onClick={onCancel}>Cancel</button>
-          <button type="submit" className="btn gold" disabled={busy || value.trim() === ""}>{busy ? "Checking..." : "Unlock"}</button>
+          <button type="submit" className="btn gold" disabled={busy || value === ""}>{busy ? "Unlocking..." : "Unlock"}</button>
         </div>
       </form>
     </div>
