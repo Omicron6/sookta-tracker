@@ -95,12 +95,6 @@ describe("abbreviations", () => {
   it("uses only the first name", () => {
     expect(abbreviations(["Achuth Krishna", "Subrahmanya"])).toEqual(["Ach", "Sub"]);
   });
-  it("gives the 13 real students names of one length that are all different", () => {
-    const names = JSON.parse(readFileSync("data/progress.json", "utf8")).students as string[];
-    const short = abbreviations(names);
-    expect(new Set(short.map((s) => s.toLowerCase())).size).toBe(names.length);
-    expect(Math.max(...short.map((s) => s.length))).toBeLessThanOrEqual(4);
-  });
 });
 
 describe("saving text to GitHub", () => {
@@ -114,20 +108,20 @@ describe("saving text to GitHub", () => {
   });
 });
 
+// These only check that the data file is valid. They must never check what is in it: the teacher changes the Sooktas and
+// ticks on the live site, and a content check here would stop every such change from being published.
 describe("the real data file", () => {
   const data = progressSchema.parse(JSON.parse(readFileSync("data/progress.json", "utf8")));
-  it("has the 13 students and 29 Sooktas from the sheet", () => {
-    expect(data.students).toHaveLength(13);
-    expect(data.sooktas).toHaveLength(29);
+  it("has at least one student and every Sookta has one tick per student", () => {
+    expect(data.students.length).toBeGreaterThan(0);
+    expect(data.sooktas.every((s) => s.done.length === data.students.length)).toBe(true);
   });
-  it("matches the sheet for a few known rows", () => {
-    const row = (name: string) => data.sooktas.find((s) => s.name === name)?.done.join("");
-    expect(row("Purusha Suktam")).toBe("1111111111100");
-    expect(row("Durga Suktam")).toBe("1111110000111");
-    expect(row("Narayana Suktam")).toBe("1100111010000");
-    expect(row("Bhu Sukta")).toBe("1011100000000");
+  it("has no duplicate Sookta names or student names", () => {
+    expect(new Set(data.sooktas.map((s) => s.name.trim().toLowerCase())).size).toBe(data.sooktas.length);
+    expect(new Set(data.students.map((s) => s.toLowerCase())).size).toBe(data.students.length);
   });
-  it("has no duplicate Sookta names", () => {
-    expect(new Set(data.sooktas.map((s) => s.name)).size).toBe(data.sooktas.length);
+  it("has short names that are all different, whatever the students are", () => {
+    const short = abbreviations(data.students);
+    expect(new Set(short.map((s) => s.toLowerCase())).size).toBe(data.students.length);
   });
 });
