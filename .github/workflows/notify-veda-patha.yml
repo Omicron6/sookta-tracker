@@ -1,0 +1,39 @@
+name: Tell Veda Patha
+
+# Whenever the tracker's data changes (every Save changes on the site is a commit), ask Veda Patha to update itself
+# from the tracker. Veda Patha reads the latest data straight from this repository, so the order of this and the
+# site build does not matter. The sync is safe to repeat: when nothing differs it changes nothing.
+on:
+  push:
+    branches: [main]
+    paths:
+      - data/progress.json
+  workflow_dispatch:
+
+concurrency:
+  group: veda-patha-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask Veda Patha to update
+        env:
+          URL: ${{ secrets.VEDA_PATHA_URL }}
+          SECRET: ${{ secrets.VEDA_PATHA_SYNC_SECRET }}
+        run: |
+          if [ -z "$URL" ] || [ -z "$SECRET" ]; then
+            echo "The Veda Patha address and secret are not set in this repository's secrets, so nothing was sent."
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            code=$(curl -sS -o response.txt -w '%{http_code}' --max-time 90 -X POST "$URL/api/tracker/sync" -H "Authorization: Bearer $SECRET" || echo 000)
+            echo "Attempt $attempt: HTTP $code"
+            cat response.txt 2>/dev/null; echo
+            if [ "$code" = "200" ]; then exit 0; fi
+            # 409 means Veda Patha refused a large removal and a person must look. Retrying cannot help.
+            if [ "$code" = "409" ] || [ "$code" = "401" ]; then exit 1; fi
+            sleep 15
+          done
+          exit 1
