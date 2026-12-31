@@ -39,6 +39,17 @@ export function addSooktas(progress: Progress, names: string[]): Progress {
   return next;
 }
 
+/** Returns a new Progress without the named Sooktas. A name that is not in the list is refused, not ignored. */
+export function removeSooktas(progress: Progress, names: string[]): Progress {
+  const next: Progress = { students: [...progress.students], sooktas: progress.sooktas.map((s) => ({ ...s, done: [...s.done] })) };
+  for (const name of names) {
+    const at = next.sooktas.findIndex((s) => s.name === name);
+    if (at < 0) throw new EditError(`There is no Sookta called "${name}".`);
+    next.sooktas.splice(at, 1);
+  }
+  return next;
+}
+
 /** Returns a new Progress with the changes applied. Unknown names are refused, not ignored. */
 export function applyChanges(progress: Progress, changes: Change[]): Progress {
   const next: Progress = { students: [...progress.students], sooktas: progress.sooktas.map((s) => ({ ...s, done: [...s.done] })) };

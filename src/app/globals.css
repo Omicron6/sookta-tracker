@@ -92,7 +92,14 @@ tbody tr:hover td { background:#fbf6e8; }
 .pickname.marked { color:var(--forest-2); font-weight:700; text-decoration:line-through; }
 td.c.changed { background:var(--gold-soft); }
 .gridwrap td.c { cursor:default; } .gridwrap.editing td.c { cursor:pointer; }
-.addform { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px; padding:12px; border:1px dashed var(--gold); border-radius:18px; background:rgba(243,231,198,.35); }
+.box.gone { border-style:dashed; background:rgba(255,253,248,.55); }
+.box.gone h3 { text-decoration:line-through; color:var(--muted); }
+.namecell { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.xbtn { flex:none; width:26px; height:26px; border-radius:50%; border:1px solid var(--line); background:#fff; color:var(--need); font-size:13px; line-height:1; font-weight:700; }
+.xbtn:hover { background:var(--need-soft); border-color:var(--need); }
+.link.small { font-size:14px; }
+tr.gone .nm { text-decoration:line-through; color:var(--muted); }
+tr.gone td.c { opacity:.35; cursor:default; }.addform { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px; padding:12px; border:1px dashed var(--gold); border-radius:18px; background:rgba(243,231,198,.35); }
 .addform input { flex:1 1 220px; max-width:420px; }
 .addform .err { flex-basis:100%; margin:0; }
 .savebar { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); z-index:20; display:flex; align-items:center; gap:10px; background:var(--paper); border:1px solid var(--line); border-radius:999px; padding:8px 10px 8px 20px; box-shadow:0 10px 30px -10px rgba(40,30,5,.35); font-size:15px; font-weight:600; max-width:calc(100vw - 24px); }

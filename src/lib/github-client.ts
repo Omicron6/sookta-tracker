@@ -1,4 +1,4 @@
-import { addSooktas, applyChanges, cleanSooktaName, EditError, progressSchema, type Change, type Progress } from "./progress";
+import { addSooktas, applyChanges, cleanSooktaName, EditError, progressSchema, removeSooktas, type Change, type Progress } from "./progress";
 
 /** Where the ticks live. Saving is a commit to this file, made straight from the browser with the editing key. */
 export const REPO = "Omicron6/sookta-tracker";
@@ -40,41 +40,67 @@ async function request(url: string, init: RequestInit): Promise<Response> {
   }
 }
 
-const BAD_KEY = "That editing key is not valid, or it has expired.";
-const CANNOT_WRITE = "That key cannot save to this site. Make it with access to the sookta-tracker repository and Contents set to Read and write.";
-
-/** Checks that the key works for this repository. Changes nothing. */
-export async function checkKey(token: string): Promise<void> {
-  const res = await request(`${api()}/repos/${REPO}`, { headers: headers(token) });
-  if (res.status === 401) throw new SaveError(BAD_KEY, "key");
-  if (res.status === 403 || res.status === 404) throw new SaveError(CANNOT_WRITE, "key");
-  if (!res.ok) throw new SaveError(`GitHub answered with an error (${res.status}). Try again.`);
-  const body = (await res.json().catch(() => null)) as { permissions?: { push?: boolean } } | null;
-  if (body?.permissions && body.permissions.push === false) throw new SaveError(CANNOT_WRITE, "key");
+/** GitHub's own reason for a refusal, when it gives one. */
+async function reason(res: Response): Promise<string> {
+  try {
+    const body = (await res.clone().json()) as { message?: string };
+    return body?.message ? ` (GitHub said: ${body.message})` : "";
+  } catch {
+    return "";
+  }
 }
 
+const BAD_KEY = "That editing key is not valid, or it has expired.";
+const cannotWrite = (why: string) =>
+  `That key cannot save to this site. Make a new key with access to the sookta-tracker repository and Contents set to Read and write.${why}`;
+
 /**
- * Adds the new Sooktas and applies the ticks to the latest file on GitHub, as one commit.
- * Returns the saved data. Fails if someone saved in between, or the key cannot write.
+ * Checks that the key can really save, without changing anything: it asks GitHub to replace the data file using a version
+ * number that cannot match. A key that may write is answered with "the file changed" (409 or 422). A key that may not is
+ * answered with 403 or 404. The file is sent back with its current content, so nothing could change even if it were accepted.
  */
-export async function saveProgress(token: string, added: string[], changes: Change[]): Promise<Progress> {
+export async function checkKey(token: string): Promise<void> {
   const url = `${api()}/repos/${REPO}/contents/${FILE}`;
   const read = await request(`${url}?ref=${encodeURIComponent(BRANCH)}`, { headers: headers(token) });
   if (read.status === 401) throw new SaveError(BAD_KEY, "key");
-  if (!read.ok) throw new SaveError(`Could not read the data from GitHub (${read.status}).`);
+  if (read.status === 403 || read.status === 404) throw new SaveError(cannotWrite(await reason(read)), "key");
+  if (!read.ok) throw new SaveError(`GitHub answered with an error (${read.status}). Try again.`);
+  const file = (await read.json()) as { content: string };
+
+  const probe = await request(url, {
+    method: "PUT",
+    headers: { ...headers(token), "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "Check the editing key", content: file.content.replace(/\s/g, ""), sha: "0".repeat(40), branch: BRANCH }),
+  });
+  if (probe.status === 409 || probe.status === 422) return;
+  if (probe.status === 401) throw new SaveError(BAD_KEY, "key");
+  if (probe.status === 403 || probe.status === 404) throw new SaveError(cannotWrite(await reason(probe)), "key");
+  if (!probe.ok) throw new SaveError(`GitHub answered with an error (${probe.status}). Try again.`);
+}
+
+/**
+ * Removes and adds Sooktas and applies the ticks to the latest file on GitHub, as one commit.
+ * Returns the saved data. Fails if someone saved in between, or the key cannot write.
+ */
+export async function saveProgress(token: string, added: string[], changes: Change[], removed: string[] = []): Promise<Progress> {
+  const url = `${api()}/repos/${REPO}/contents/${FILE}`;
+  const read = await request(`${url}?ref=${encodeURIComponent(BRANCH)}`, { headers: headers(token) });
+  if (read.status === 401) throw new SaveError(BAD_KEY, "key");
+  if (!read.ok) throw new SaveError(`Could not read the data from GitHub (${read.status}).${await reason(read)}`);
   const file = (await read.json()) as { content: string; sha: string };
   const current = progressSchema.safeParse(JSON.parse(decodeBase64(file.content)));
   if (!current.success) throw new SaveError("The data file on GitHub is not in the expected shape.");
 
   let next: Progress;
   try {
-    next = applyChanges(addSooktas(current.data, added), changes);
+    next = applyChanges(addSooktas(removeSooktas(current.data, removed), added), changes);
   } catch (e) {
     if (e instanceof EditError) throw new SaveError(e.message);
     throw e;
   }
 
   const parts = [
+    removed.length ? `remove ${removed.join(", ")}` : "",
     added.length ? `add ${added.map(cleanSooktaName).join(", ")}` : "",
     changes.length ? `${changes.length} ${changes.length === 1 ? "tick" : "ticks"}` : "",
   ].filter(Boolean);
@@ -89,8 +115,8 @@ export async function saveProgress(token: string, added: string[], changes: Chan
     }),
   });
   if (write.status === 401) throw new SaveError(BAD_KEY, "key");
-  if (write.status === 403 || write.status === 404) throw new SaveError(CANNOT_WRITE, "key");
+  if (write.status === 403 || write.status === 404) throw new SaveError(cannotWrite(await reason(write)), "key");
   if (write.status === 409 || write.status === 422) throw new SaveError("The data changed while you were editing. Reload the page and try again.", "conflict");
-  if (!write.ok) throw new SaveError(`Could not save to GitHub (${write.status}).`);
+  if (!write.ok) throw new SaveError(`Could not save to GitHub (${write.status}).${await reason(write)}`);
   return next;
 }

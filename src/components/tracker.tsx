@@ -15,6 +15,8 @@ export function Tracker({ initial }: { initial: Progress }) {
   const [data, setData] = useState(initial);
   /** Sooktas added in edit mode that are not saved yet. They sit after the saved ones, ticked for nobody. */
   const [extra, setExtra] = useState<string[]>([]);
+  /** Saved Sooktas marked for deletion. They stay on screen, dimmed, until Save changes, so the removal can be undone. */
+  const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [view, setView] = useState<View>("boxes");
   const [sort, setSort] = useState<SortMode>("need");
@@ -52,7 +54,9 @@ export function Tracker({ initial }: { initial: Progress }) {
     }),
     [shown, pending],
   );
-  const unsaved = pending.size + extra.length;
+  /** What the page counts and shows in totals: everything except Sooktas marked for deletion. */
+  const kept: Progress = useMemo(() => ({ students: live.students, sooktas: live.sooktas.filter((s) => !removed.has(s.name)) }), [live, removed]);
+  const unsaved = pending.size + extra.length + removed.size;
 
   // Warn before leaving the page with changes that are not saved yet.
   useEffect(() => {
@@ -73,7 +77,7 @@ export function Tracker({ initial }: { initial: Progress }) {
   const isDone = (row: number, col: number) => live.sooktas[row].done[col] === 1;
 
   function toggle(row: number, col: number) {
-    if (!editing) return;
+    if (!editing || removed.has(shown.sooktas[row].name)) return;
     const wanted = !isDone(row, col);
     const saved = shown.sooktas[row].done[col] === 1;
     setPending((prev) => {
@@ -102,9 +106,25 @@ export function Tracker({ initial }: { initial: Progress }) {
     setPending((prev) => new Map([...prev].filter(([k]) => Number(k.split(":")[0]) < data.sooktas.length)));
   }
 
+  function removeSaved(row: number) {
+    const name = shown.sooktas[row].name;
+    if (!window.confirm(`Remove "${name}" from the list? Its ticks go with it. You can still undo this until you save.`)) return;
+    setRemoved((prev) => new Set(prev).add(name));
+    setPending((prev) => new Map([...prev].filter(([k]) => Number(k.split(":")[0]) !== row)));
+  }
+
+  function restore(name: string) {
+    setRemoved((prev) => {
+      const next = new Set(prev);
+      next.delete(name);
+      return next;
+    });
+  }
+
   function discard() {
     setPending(new Map());
     setExtra([]);
+    setRemoved(new Set());
   }
 
   function forgetKey() {
@@ -148,7 +168,7 @@ export function Tracker({ initial }: { initial: Progress }) {
       return { sookta: shown.sooktas[row].name, student: shown.students[col], done };
     });
     try {
-      const saved = await saveProgress(token, extra, changes);
+      const saved = await saveProgress(token, extra, changes, [...removed]);
       setData(saved);
       discard();
       say("Saved. Everyone sees the change in a minute or two.");
@@ -184,9 +204,9 @@ export function Tracker({ initial }: { initial: Progress }) {
           </button>
         </div>
         <div className="stats">
-          <div><b>{live.students.length}</b>students</div>
-          <div><b>{live.sooktas.length}</b>Sooktas</div>
-          <div><b>{overallPercent(live)}%</b>complete</div>
+          <div><b>{kept.students.length}</b>students</div>
+          <div><b>{kept.sooktas.length}</b>Sooktas</div>
+          <div><b>{overallPercent(kept)}%</b>complete</div>
         </div>
       </header>
 
@@ -198,8 +218,8 @@ export function Tracker({ initial }: { initial: Progress }) {
           {live.students.map((s, i) => (
             <button key={s} className={`chip ${selected.has(i) ? "sel" : ""}`} aria-pressed={selected.has(i)} onClick={() => pick(i)}>
               <span>{firstName(s)}</span>
-              <small>{percent(live, i)}%</small>
-              <i><u style={{ width: `${percent(live, i)}%` }} /></i>
+              <small>{percent(kept, i)}%</small>
+              <i><u style={{ width: `${percent(kept, i)}%` }} /></i>
             </button>
           ))}
         </div>
@@ -236,6 +256,15 @@ export function Tracker({ initial }: { initial: Progress }) {
           <div className={`boxes ${editing ? "editing" : ""}`}>
             {rows.map((r) => {
               const isNew = r.index >= data.sooktas.length;
+              if (removed.has(r.name)) {
+                return (
+                  <div key={r.index} className="box gone">
+                    <h3 className="serif">{r.name}</h3>
+                    <div className="count">Will be removed when you save.</div>
+                    <button className="link remove" onClick={() => restore(r.name)}>Undo</button>
+                  </div>
+                );
+              }
               // Names still to learn, plus any ticked in this edit so a tap can be taken back.
               const names = members.filter((i) => shown.sooktas[r.index].done[i] === 0 || pending.get(key(r.index, i)) === false);
               const needNow = members.filter((i) => !isDone(r.index, i)).length;
@@ -263,8 +292,10 @@ export function Tracker({ initial }: { initial: Progress }) {
                       })}
                     </ul>
                   )}
-                  {editing && isNew && (
-                    <button className="link remove" onClick={() => removeExtra(r.index)}>Remove (not saved yet)</button>
+                  {editing && (
+                    <button className="link remove" onClick={() => (isNew ? removeExtra(r.index) : removeSaved(r.index))}>
+                      {isNew ? "Remove (not saved yet)" : "Remove this Sookta"}
+                    </button>
                   )}
                 </div>
               );
@@ -286,8 +317,20 @@ export function Tracker({ initial }: { initial: Progress }) {
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.index}>
-                    <td className="name">{r.name}</td>
+                  <tr key={r.index} className={removed.has(r.name) ? "gone" : ""}>
+                    <td className="name">
+                      <div className="namecell">
+                        <span className="nm">{r.name}</span>
+                        {editing &&
+                          (removed.has(r.name) ? (
+                            <button className="link small" onClick={() => restore(r.name)}>Undo</button>
+                          ) : (
+                            <button className="xbtn" aria-label={`Remove ${r.name}`} onClick={() => (r.index >= data.sooktas.length ? removeExtra(r.index) : removeSaved(r.index))}>
+                              ✕
+                            </button>
+                          ))}
+                      </div>
+                    </td>
                     {shown.students.map((s, i) => {
                       const done = isDone(r.index, i);
                       const changed = pending.has(key(r.index, i));
