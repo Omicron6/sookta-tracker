@@ -1,4 +1,7 @@
 {
   "version": 1,
-  "configured": false
+  "iterations": 600000,
+  "salt": "i9EBpGBUz1luDh5xTHs+zA==",
+  "iv": "qqkd5dXgjAedViSl",
+  "data": "Jh6aLnpF+dEragibALyJ0tVgu/VNaiGcjXllxMEz8NV2KPnRNWEvKlqBYroShDXpy9tifQTt4kHGI7gs5kJVxxnE3e3LqGoeuZNTLQ1Jx9i/KF5LkxdAj/j+yamFFc89z4c3Nv8MK42WiKd/2Q=="
 }
