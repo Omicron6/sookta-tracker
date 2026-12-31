@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { overallPercent, percent, rowsFor } from "../src/lib/analysis";
+import { abbreviations, overallPercent, percent, rowsFor } from "../src/lib/analysis";
 import { decodeBase64, encodeBase64 } from "../src/lib/github-client";
 import { addSooktas, applyChanges, EditError, progressSchema, type Progress } from "../src/lib/progress";
 
@@ -84,6 +84,22 @@ describe("addSooktas", () => {
   it("lets a tick be applied to a Sookta added in the same save", () => {
     const next = applyChanges(addSooktas(small, ["Rudram"]), [{ sookta: "Rudram", student: "B", done: true }]);
     expect(next.sooktas.at(-1)?.done).toEqual([0, 1, 0]);
+  });
+});
+
+describe("abbreviations", () => {
+  it("uses the shortest equal length that keeps every name different", () => {
+    expect(abbreviations(["Omkar", "Vijay", "Vimrudh"])).toEqual(["Omk", "Vij", "Vim"]);
+    expect(abbreviations(["Shankar", "Shashank", "Vasu"])).toEqual(["Shan", "Shas", "Vasu"]);
+  });
+  it("uses only the first name", () => {
+    expect(abbreviations(["Achuth Krishna", "Subrahmanya"])).toEqual(["Ach", "Sub"]);
+  });
+  it("gives the 13 real students names of one length that are all different", () => {
+    const names = JSON.parse(readFileSync("data/progress.json", "utf8")).students as string[];
+    const short = abbreviations(names);
+    expect(new Set(short.map((s) => s.toLowerCase())).size).toBe(names.length);
+    expect(Math.max(...short.map((s) => s.length))).toBeLessThanOrEqual(4);
   });
 });
 

@@ -7,7 +7,7 @@
 body { margin:0; color:var(--ink); background:radial-gradient(1200px 500px at 50% -200px, #efe6cb 0%, var(--bg) 60%); font:500 16.5px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif; -webkit-font-smoothing:antialiased; }
 .serif { font-family:"Iowan Old Style","Palatino Linotype",Georgia,serif; }
 button { font:inherit; color:inherit; cursor:pointer; }
-.wrap { max-width:1180px; margin:0 auto; padding:0 24px; }
+.wrap { max-width:1180px; margin:0 auto; padding:0 24px 90px; }
 
 header { padding:30px 0 4px; }
 .top { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
@@ -68,13 +68,15 @@ input[type=search] { flex:1 1 150px; max-width:280px; }
 table { border-collapse:collapse; width:100%; table-layout:fixed; }
 td,th { padding:0; text-align:center; border-bottom:1px solid #f0e8d0; }
 tbody tr:last-child td { border-bottom:0; }
-thead th { background:var(--paper); border-bottom:1px solid var(--line); }
-thead th.cell { height:112px; vertical-align:bottom; padding:0 0 8px; }
-thead th.cell span { display:inline-block; writing-mode:vertical-rl; transform:rotate(180deg); font-size:14px; font-weight:700; white-space:nowrap; }
-th.name,td.name { width:23%; text-align:left; padding:0 14px; font-weight:600; font-size:15.5px; line-height:1.25; border-right:1px solid var(--line); }
+/* transparent, so a long name is never painted over by the cell next to it; the grid box behind supplies the colour */
+thead th { background:transparent; border-bottom:1px solid var(--line); }
+thead th.cell { position:relative; height:66px; padding:0; overflow:visible; }
+/* each name sits on its column centre, on one of two lines, even when it is wider than the column */
+thead th.cell span { position:absolute; left:50%; bottom:7px; transform:translateX(-50%); white-space:nowrap; font-size:14px; line-height:21px; font-weight:700; }
+thead th.cell.high span { bottom:33px; }
+thead th.cell .abbr { display:none; }
+th.name,td.name { width:22%; text-align:left; padding:0 14px; font-weight:600; font-size:15.5px; line-height:1.25; border-right:1px solid var(--line); }
 thead th.name { font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); font-weight:700; vertical-align:bottom; padding-bottom:10px; }
-th.need,td.need { width:54px; font-size:14px; font-weight:700; color:var(--muted); }
-thead th.need { vertical-align:bottom; padding-bottom:10px; font-size:12px; letter-spacing:.1em; text-transform:uppercase; }
 td.c { height:42px; }
 td.c b { display:inline-grid; place-items:center; width:23px; height:23px; border-radius:50%; background:var(--forest-2); color:#fff; font-size:13px; font-weight:700; line-height:1; }
 td.c s { display:inline-block; width:6px; height:6px; border-radius:50%; background:#ddd2b0; }
@@ -111,18 +113,23 @@ footer .link { font-size:14px; }
 .dialog .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
 .err { margin:10px 0 0; color:var(--need); font-size:14.5px; font-weight:600; }
 
-footer { margin:40px 0 90px; text-align:center; font-size:14px; font-weight:600; color:var(--muted); }
+footer { margin:40px 0 0; text-align:center; font-size:14px; font-weight:600; color:var(--muted); }
 .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(10px); background:var(--forest); color:#fff; padding:11px 20px; border-radius:999px; font-size:15px; font-weight:600; opacity:0; transition:.2s; pointer-events:none; box-shadow:var(--shadow); max-width:90vw; text-align:center; z-index:40; }
 .toast.show { opacity:1; transform:translateX(-50%); }
 
 @media (max-width:760px) {
   .wrap { padding:0 14px; } h1 { font-size:34px; } .stats { gap:20px; }
-  .chip { padding:6px 7px 11px; } .chip span { font-size:14px; } .chip small { display:none; }
+  /* equal-size chips, three to a row */
+  .chips { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
+  .chip { flex:none; min-width:0; padding:7px 6px 11px; } .chip span { font-size:14px; } .chip small { display:none; }
   .switch { margin-left:0; }
   .boxes { column-width:150px; column-gap:10px; } .box { padding:13px 13px 11px; margin-bottom:10px; } .box h3 { font-size:18px; } .box li { font-size:15px; }
-  th.name,td.name { width:34%; padding:0 9px; font-size:14px; }
-  thead th.cell { height:96px; } thead th.cell span { font-size:13px; }
-  th.need,td.need { display:none; }
+  th.name,td.name { width:30%; padding:0 9px; font-size:14px; }
+  /* every name the same short length, straight, on two staggered lines */
+  .gridwrap { padding-right:8px; }
+  thead th.cell { height:58px; }
+  thead th.cell span { bottom:6px; font-size:11.5px; line-height:19px; } thead th.cell.high span { bottom:29px; }
+  thead th.cell .full { display:none; } thead th.cell .abbr { display:block; }
   td.c { height:34px; } td.c b { width:16px; height:16px; font-size:10px; } td.c s { width:5px; height:5px; }
   .addform input { flex-basis:100%; max-width:none; }
 }

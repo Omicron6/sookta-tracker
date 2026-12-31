@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { firstName, overallPercent, percent, rowsFor, type SortMode } from "@/lib/analysis";
+import { abbreviations, firstName, overallPercent, percent, rowsFor, type SortMode } from "@/lib/analysis";
 import unlockFile from "../../data/unlock.json";
 import { checkKey, SaveError, saveProgress } from "@/lib/github-client";
 import { cleanSooktaName, MAX_SOOKTA_NAME, type Change, type Progress } from "@/lib/progress";
@@ -68,6 +68,7 @@ export function Tracker({ initial }: { initial: Progress }) {
     [shown, group, query, sort, onlyCommon],
   );
   const members = group.length ? group : shown.students.map((_, i) => i);
+  const short = useMemo(() => abbreviations(shown.students), [shown.students]);
 
   const isDone = (row: number, col: number) => live.sooktas[row].done[col] === 1;
 
@@ -275,10 +276,10 @@ export function Tracker({ initial }: { initial: Progress }) {
               <thead>
                 <tr>
                   <th className="name">Sookta</th>
-                  <th className="need">Need</th>
                   {shown.students.map((s, i) => (
-                    <th key={s} className={`cell ${selected.size ? (selected.has(i) ? "pick" : "dim") : ""}`} title={s}>
-                      <span>{firstName(s)}</span>
+                    <th key={s} className={`cell ${i % 2 === 0 ? "high" : "low"} ${selected.size ? (selected.has(i) ? "pick" : "dim") : ""}`} title={s}>
+                      <span className="full">{firstName(s)}</span>
+                      <span className="abbr" aria-hidden="true">{short[i]}</span>
                     </th>
                   ))}
                 </tr>
@@ -287,7 +288,6 @@ export function Tracker({ initial }: { initial: Progress }) {
                 {rows.map((r) => (
                   <tr key={r.index}>
                     <td className="name">{r.name}</td>
-                    <td className="need">{members.filter((i) => !isDone(r.index, i)).length}</td>
                     {shown.students.map((s, i) => {
                       const done = isDone(r.index, i);
                       const changed = pending.has(key(r.index, i));
@@ -310,16 +310,12 @@ export function Tracker({ initial }: { initial: Progress }) {
         )}
       </section>
 
-      <footer>
-        {editing ? (
-          <>
-            Edit mode. Tap a name in a box to mark it done, or use the Grid to change any tick.{" "}
-            <button className="link" onClick={() => { forgetKey(); discard(); setEditing(false); }}>Lock editing on this device</button>
-          </>
-        ) : (
-          "Updated whenever the teacher saves changes."
-        )}
-      </footer>
+      {editing && (
+        <footer>
+          Edit mode. Tap a name in a box to mark it done, or use the Grid to change any tick.{" "}
+          <button className="link" onClick={() => { forgetKey(); discard(); setEditing(false); }}>Lock editing on this device</button>
+        </footer>
+      )}
 
       {editing && (
         <div className="savebar" role="region" aria-label="Unsaved changes">

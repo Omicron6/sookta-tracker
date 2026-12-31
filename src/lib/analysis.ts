@@ -2,6 +2,19 @@ import type { Progress } from "./progress";
 
 export const firstName = (name: string) => name.split(" ")[0];
 
+/**
+ * Short names of equal length for tight spaces such as a phone: the shortest first-name prefix, at least 3 letters,
+ * that keeps every name different from the others.
+ */
+export function abbreviations(names: string[]): string[] {
+  const firsts = names.map(firstName);
+  for (let len = 3; len <= 12; len++) {
+    const cut = firsts.map((n) => n.slice(0, len));
+    if (new Set(cut.map((c) => c.toLowerCase())).size === cut.length) return cut;
+  }
+  return firsts;
+}
+
 /** How many Sooktas this student has done. */
 export function doneCount(p: Progress, student: number): number {
   return p.sooktas.reduce((n, s) => n + s.done[student], 0);
