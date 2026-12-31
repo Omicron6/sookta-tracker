@@ -23,6 +23,7 @@ section { margin-top:26px; }
 .label { display:flex; align-items:baseline; gap:10px; font-size:13px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin-bottom:10px; }
 .label em { font-style:normal; color:var(--gold); letter-spacing:0; text-transform:none; }
 
+.hint { margin:-2px 0 12px; font-size:15px; font-weight:600; color:var(--muted); }
 .chips { display:flex; flex-wrap:wrap; gap:5px; }
 .chip { position:relative; border:1px solid var(--line); background:var(--paper); padding:7px 9px 11px; border-radius:11px; text-align:center; transition:.15s; flex:1 1 auto; white-space:nowrap; }
 .chip:hover { border-color:#d2c18f; }

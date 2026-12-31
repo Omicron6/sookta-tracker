@@ -214,6 +214,7 @@ export function Tracker({ initial }: { initial: Progress }) {
         <div className="label">
           Who is attending {selected.size > 0 && <em>{selected.size} selected</em>}
         </div>
+        <p className="hint">Select two or more students to find common suktas</p>
         <div className="chips">
           {live.students.map((s, i) => (
             <button key={s} className={`chip ${selected.has(i) ? "sel" : ""}`} aria-pressed={selected.has(i)} onClick={() => pick(i)}>
