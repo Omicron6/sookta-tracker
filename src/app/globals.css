@@ -141,3 +141,4 @@ footer { margin:40px 0 0; text-align:center; font-size:14px; font-weight:600; co
   td.c { height:34px; } td.c b { width:16px; height:16px; font-size:10px; } td.c s { width:5px; height:5px; }
   .addform input { flex-basis:100%; max-width:none; }
 }
+@media (min-width:761px){ .gridwrap { overflow:clip; } thead th, thead th.cell { position:sticky; top:0; z-index:5; background:var(--paper); box-shadow:0 1px 0 var(--line); } }
